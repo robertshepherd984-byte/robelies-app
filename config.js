@@ -5,14 +5,14 @@
 
 window.ROBELIES_CONFIG = {
   // Supabase → Project Settings → API → Project URL, e.g. "https://abcdxyz.supabase.co"
-  SUPABASE_URL: "",
+  SUPABASE_URL: "https://zvrfdmwhobdprujmggzu.supabase.co",
 
   // Supabase → Project Settings → API → "anon public" key (it is safe to put this here)
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_ANON_KEY: "sb_publishable_I00ZHdkpefUuGzPvqlzE_Q__3FGY6ZR",
 
   // The email of the one user you create in Supabase → Authentication → Users.
   // Her PIN is that user's password (use 6 digits).
-  LOGIN_EMAIL: "",
+  LOGIN_EMAIL: "robeliesbakeshop@gmail.com",
 
   // Optional: link shown at the bottom of the app, e.g. "https://facebook.com/robeliesbakeshop"
   FACEBOOK_URL: ""
