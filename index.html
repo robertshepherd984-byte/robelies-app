@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Robelie's Bakeshop</title>
+<meta name="theme-color" content="#4A2C1A">
+<meta name="description" content="Robelie's Bakeshop recipes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Robelie's">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..800&family=DM+Sans:wght@400;500;700&family=Caveat:wght@700&display=swap">
+<style>
+  :root{
+    --gold:#F2B43C; --brown:#4A2C1A; --brown-2:#5C3A22; --muted:#6B4A33;
+    --teal:#17797A; --teal-dark:#0F5E5F; --cream:#FBF3E4; --tan:#EAD9BD;
+    --white:#FFFFFF; --danger:#B3261E;
+    --serif:'Fraunces', Georgia, serif; --sans:'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --hand:'Caveat', cursive;
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:var(--sans);font-size:17px;line-height:1.5;background:var(--cream);color:var(--brown);
+       -webkit-tap-highlight-color:transparent;min-height:100vh;min-height:100dvh}
+  button,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .hidden{display:none !important}
+
+  /* Header */
+  .topbar{position:sticky;top:0;z-index:20;background:var(--brown);color:var(--cream);
+          padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 10px;display:flex;align-items:center;gap:10px;min-height:64px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;min-width:0}
+  .brand-name{font-family:var(--serif);font-style:italic;font-weight:700;font-size:26px;line-height:1}
+  .brand-sub{font-size:12px;font-weight:700;letter-spacing:.25em;color:var(--gold);text-transform:uppercase}
+  .topbar .spacer{flex:1}
+  .icon-btn{width:48px;height:48px;border:0;border-radius:24px;background:transparent;color:inherit;
+            display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .icon-btn:active{background:rgba(255,255,255,.12)}
+  .back-btn{margin-left:-8px}
+
+  main{max-width:640px;margin:0 auto;padding:16px 16px calc(120px + var(--safe-b))}
+
+  /* Banners */
+  .banner{border-radius:16px;padding:14px 16px;margin-bottom:14px;display:flex;gap:12px;align-items:flex-start}
+  .banner.demo{background:#FFF4D6;border:2px dashed var(--gold);font-size:15px}
+  .banner.install{background:var(--teal);color:var(--white);align-items:center}
+  .banner.install .txt{flex:1;font-size:15px}
+  .banner.install strong{display:block;font-size:17px}
+  .banner .close{background:transparent;border:0;color:inherit;width:40px;height:40px;font-size:22px;flex-shrink:0}
+  .pill-btn{border:0;border-radius:999px;padding:10px 16px;font-weight:700;background:var(--gold);color:var(--brown);flex-shrink:0;min-height:44px}
+
+  /* Search */
+  .search{position:relative;margin-bottom:16px}
+  .search input{width:100%;height:54px;border-radius:27px;border:2px solid var(--tan);background:var(--white);
+                padding:0 18px 0 50px;font-size:17px;outline:none}
+  .search input:focus{border-color:var(--teal)}
+  .search svg{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--muted)}
+
+  /* List */
+  .count{font-size:14px;color:var(--muted);margin:0 4px 8px}
+  .letter{font-family:var(--serif);font-weight:700;font-size:20px;color:var(--teal);margin:18px 4px 8px}
+  .recipe-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:0;background:var(--white);
+               border-radius:18px;padding:10px;margin-bottom:10px;min-height:84px;box-shadow:0 1px 0 var(--tan)}
+  .recipe-card:active{background:#FFF8EC}
+  .thumb{width:64px;height:64px;border-radius:14px;background:var(--tan);flex-shrink:0;overflow:hidden;
+         display:flex;align-items:center;justify-content:center;color:var(--muted)}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .recipe-card .name{font-family:var(--serif);font-weight:700;font-size:20px;line-height:1.2;flex:1;min-width:0;word-break:break-word}
+  .chev{color:var(--muted);flex-shrink:0}
+
+  .empty{text-align:center;padding:40px 16px}
+  .empty .hand{font-family:var(--hand);font-size:34px;color:var(--teal)}
+  .empty h2{font-family:var(--serif);font-size:26px;margin:6px 0}
+  .empty p{color:var(--brown-2);margin:0 auto;max-width:320px}
+
+  /* Bottom action bar */
+  .bottom-bar{position:fixed;left:0;right:0;bottom:0;z-index:15;padding:12px 16px calc(12px + var(--safe-b));
+              background:linear-gradient(to top, var(--cream) 70%, rgba(251,243,228,0))}
+  .bottom-bar .inner{max-width:640px;margin:0 auto;display:flex;gap:10px}
+  .btn{flex:1;height:58px;border-radius:29px;border:0;font-weight:700;font-size:18px;display:flex;
+       align-items:center;justify-content:center;gap:8px;text-decoration:none}
+  .btn.primary{background:var(--teal);color:var(--white)}
+  .btn.primary:active{background:var(--teal-dark)}
+  .btn.outline{background:var(--white);color:var(--brown);border:2px solid var(--brown)}
+  .btn.danger{background:var(--white);color:var(--danger);border:2px solid var(--danger)}
+  .btn[disabled]{opacity:.6}
+
+  /* Detail */
+  .hero{border-radius:120px 120px 18px 18px;background:var(--gold);padding:10px;margin-bottom:16px}
+  .hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:110px 110px 12px 12px;background:var(--tan)}
+  .detail h1{font-family:var(--serif);font-weight:700;font-size:34px;line-height:1.1;margin:4px 0 16px;word-break:break-word}
+  .section{background:var(--white);border-radius:18px;padding:16px 18px;margin-bottom:14px}
+  .section h2{font-size:13px;letter-spacing:.25em;color:var(--teal);margin:0 0 10px;text-transform:uppercase}
+  .ing{list-style:none;margin:0;padding:0}
+  .ing li{padding:10px 0;border-bottom:1px solid var(--cream);display:flex;gap:10px}
+  .ing li:last-child{border-bottom:0}
+  .ing li::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--gold);margin-top:10px;flex-shrink:0}
+  .steps{margin:0;padding:0;list-style:none;counter-reset:step}
+  .steps li{counter-increment:step;display:flex;gap:12px;padding:10px 0}
+  .steps li::before{content:counter(step);width:30px;height:30px;border-radius:50%;background:var(--teal);color:var(--white);
+                    font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .none{color:var(--muted);font-style:italic}
+
+  /* Form */
+  .form h1{font-family:var(--serif);font-size:30px;margin:4px 0 16px}
+  .field{margin-bottom:18px}
+  .field label{display:block;font-weight:700;margin-bottom:6px}
+  .field .hint{font-size:14px;color:var(--muted);margin:-2px 0 8px}
+  .field input[type=text],.field textarea{width:100%;border:2px solid var(--tan);border-radius:16px;background:var(--white);
+         padding:14px 16px;font-size:17px;outline:none}
+  .field input[type=text]{height:56px}
+  .field textarea{min-height:170px;resize:vertical;line-height:1.5}
+  .field input:focus,.field textarea:focus{border-color:var(--teal)}
+  .photo-pick{display:block;width:100%;border:2px dashed var(--muted);border-radius:18px;background:var(--white);
+              min-height:150px;padding:0;overflow:hidden;position:relative}
+  .photo-pick .ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;color:var(--muted);font-weight:700}
+  .photo-pick img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+  .photo-actions{display:flex;gap:10px;margin-top:10px}
+  .photo-actions button{flex:1;height:46px;border-radius:23px;border:2px solid var(--tan);background:var(--white);font-weight:700}
+  .req{color:var(--danger)}
+
+  /* Login */
+  .login{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+         padding:32px 24px;text-align:center;gap:10px}
+  .login .hand{font-family:var(--hand);font-size:34px;color:var(--teal)}
+  .login h1{font-family:var(--serif);font-style:italic;font-size:44px;margin:0;line-height:1}
+  .login .sub{font-size:13px;letter-spacing:.3em;color:var(--teal);font-weight:700}
+  .pin{width:100%;max-width:300px;height:64px;border-radius:32px;border:2px solid var(--tan);background:var(--white);
+       text-align:center;font-size:28px;letter-spacing:.4em;outline:none;margin-top:18px}
+  .pin:focus{border-color:var(--teal)}
+  .login .btn{width:100%;max-width:300px;flex:none}
+  .login .err{color:var(--danger);min-height:24px;font-weight:700}
+
+  /* Footer links */
+  .links{margin-top:28px;text-align:center}
+  .links a{display:inline-flex;align-items:center;gap:8px;color:var(--teal-dark);font-weight:700;text-decoration:none;padding:10px 14px}
+  .links .lock{background:transparent;border:0;color:var(--muted);font-weight:700;padding:10px 14px}
+
+  /* Modal + toast */
+  .modal-back{position:fixed;inset:0;z-index:50;background:rgba(74,44,26,.5);display:flex;align-items:flex-end;justify-content:center}
+  .modal{background:var(--cream);width:100%;max-width:640px;border-radius:24px 24px 0 0;padding:22px 18px calc(18px + var(--safe-b))}
+  .modal h2{font-family:var(--serif);margin:0 0 6px;font-size:24px}
+  .modal p{margin:0 0 18px;color:var(--brown-2)}
+  .modal .row{display:flex;gap:10px}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + var(--safe-b));z-index:60;background:var(--brown);
+         color:var(--cream);padding:12px 20px;border-radius:999px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2);
+         max-width:calc(100% - 32px);text-align:center}
+  .spinner{width:22px;height:22px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loading{text-align:center;color:var(--muted);padding:40px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
