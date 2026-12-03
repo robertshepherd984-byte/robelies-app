@@ -263,6 +263,9 @@
     if ((m = h.match(/^\/r\/(.+)$/))) return showDetail(decodeURIComponent(m[1]));
     if (h === "/new") return showForm(null);
     if ((m = h.match(/^\/edit\/(.+)$/))) return showForm(decodeURIComponent(m[1]));
+    if (h === "/learn") return showLearn();
+    if (h === "/learn/new") return showLearnForm(null);
+    if ((m = h.match(/^\/learn\/edit\/(.+)$/))) return showLearnForm(decodeURIComponent(m[1]));
     return showList();
   }
 
@@ -272,7 +275,7 @@
       (opts.back ? '<button class="icon-btn back-btn" id="back" aria-label="Back">' + ICON.back + "</button>" : "") +
       '<a class="brand" href="#/" aria-label="Home">' + LOGO(40) +
       '<span><span class="brand-name">Robelie\'s</span><br><span class="brand-sub">' + esc(opts.sub || "Recipes") + "</span></span></a>" +
-      '<span class="spacer"></span></header>';
+      '<span class="spacer"></span>' + menuButton() + '</header>';
   }
 
   /* ---------- install prompt ---------- */
@@ -513,6 +516,220 @@
     btn.onclick = submit;
     pin.onkeydown = function (e) { if (e.key === "Enter") submit(); };
     setTimeout(function () { pin.focus(); }, 100);
+  }
+
+    /* ---------- menu (☰) ---------- */
+  var MENU_ICON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  var PLAY_ICON = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg>';
+  var PEN_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+
+  function menuButton() {
+    return '<button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + MENU_ICON + "</button>";
+  }
+
+  function openMenu() {
+    var here = location.hash.indexOf("#/learn") === 0 ? "learn" : "recipes";
+    var root = document.getElementById("modal-root");
+    root.innerHTML =
+      '<div class="drawer-back" data-close="1"></div>' +
+      '<nav class="drawer" aria-label="Menu">' +
+      '<div class="head">' + LOGO(36) + '<span class="brand-name">Robelie\'s</span></div>' +
+      '<a class="item' + (here === "recipes" ? " active" : "") + '" href="#/" data-nav="#/">📖 Recipes</a>' +
+      '<a class="item' + (here === "learn" ? " active" : "") + '" href="#/learn" data-nav="#/learn">🎓 Learn</a>' +
+      '<div class="item off">💰 Money tracker<span class="soon">SOON</span></div>' +
+      '<div class="item off">🏷️ Pricing<span class="soon">SOON</span></div>' +
+      '<div class="sep"></div>' +
+      (CFG.WEBSITE_URL ? '<a class="item" href="' + esc(CFG.WEBSITE_URL) + '" target="_blank" rel="noopener">🌐 Robelie\'s website</a>' : "") +
+      (CFG.FACEBOOK_URL ? '<a class="item" href="' + esc(CFG.FACEBOOK_URL) + '" target="_blank" rel="noopener">👍 Facebook page</a>' : "") +
+      (DEMO ? "" : '<button class="item" id="menu-lock">🔒 Lock app</button>') +
+      "</nav>";
+    root.onclick = function (e) {
+      var nav = e.target.closest("[data-nav]");
+      if (nav) {
+        e.preventDefault();
+        root.innerHTML = "";
+        if (location.hash !== nav.getAttribute("data-nav") && !(location.hash === "" && nav.getAttribute("data-nav") === "#/")) go(nav.getAttribute("data-nav"));
+        return;
+      }
+      if (e.target.closest("#menu-lock")) { root.innerHTML = ""; sb.auth.signOut().then(function () { showLogin(); }); return; }
+      if (e.target.getAttribute && e.target.getAttribute("data-close")) root.innerHTML = "";
+      if (e.target.closest("a[target=_blank]")) root.innerHTML = "";
+    };
+  }
+  document.addEventListener("click", function (e) { if (e.target.closest("#menu-btn")) openMenu(); });
+  window.addEventListener("hashchange", function () {
+    var r = document.getElementById("modal-root");
+    if (r && r.querySelector(".drawer")) r.innerHTML = "";
+  });
+
+  /* ---------- Learn: data ---------- */
+  var SECTIONS = ["Cakes & Frosting", "Decorating", "Breads", "Business Tips", "Courses & Schools"];
+
+  function youtubeId(url) {
+    var m = String(url).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : null;
+  }
+  function siteName(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
+  }
+  function cleanUrl(u) {
+    u = String(u || "").trim();
+    if (u && !/^https?:\/\//i.test(u)) u = "https://" + u;
+    return u;
+  }
+
+  var LearnDemo = {
+    key: "robelies-demo-learn",
+    all: function () { try { return JSON.parse(store.get(this.key) || "[]"); } catch (e) { return []; } },
+    list: function () { return Promise.resolve(this.all()); },
+    get: function (id) {
+      var r = this.all().filter(function (x) { return x.id === id; })[0];
+      return r ? Promise.resolve(r) : Promise.reject(new Error("Link not found."));
+    },
+    save: function (rec) {
+      var list = this.all();
+      if (rec.id) list = list.map(function (x) { return x.id === rec.id ? rec : x; });
+      else { rec.id = "l" + Date.now().toString(36); list.push(rec); }
+      store.set(this.key, JSON.stringify(list));
+      return Promise.resolve(rec.id);
+    },
+    remove: function (id) {
+      store.set(this.key, JSON.stringify(this.all().filter(function (x) { return x.id !== id; })));
+      return Promise.resolve();
+    }
+  };
+  var LearnCloud = {
+    list: function () { return sb.from("learn_links").select("*").order("created_at", { ascending: true }).then(check); },
+    get: function (id) { return sb.from("learn_links").select("*").eq("id", id).single().then(check); },
+    save: function (rec) {
+      var f = { title: rec.title, url: rec.url, section: rec.section, note: rec.note };
+      return rec.id
+        ? sb.from("learn_links").update(f).eq("id", rec.id).then(check).then(function () { return rec.id; })
+        : sb.from("learn_links").insert(f).select("id").single().then(check).then(function (r) { return r.id; });
+    },
+    remove: function (id) { return sb.from("learn_links").delete().eq("id", id).then(check); }
+  };
+  var LearnDB = DEMO ? LearnDemo : LearnCloud;
+
+  /* ---------- Learn: screens ---------- */
+  function showLearn() {
+    dirtyForm = false;
+    app.innerHTML = topbar({ sub: "Learn" }) +
+      '<main><p class="learn-intro">Videos and courses picked for you. Tap one to watch.</p>' +
+      '<div id="learn-list"><div class="loading">Loading…</div></div></main>' +
+      '<div class="bottom-bar"><div class="inner"><button class="btn primary" id="add-link">' + ICON.plus + "Add Link</button></div></div>";
+    document.getElementById("add-link").onclick = function () { go("#/learn/new"); };
+
+    LearnDB.list().then(function (rows) {
+      var el = document.getElementById("learn-list");
+      if (!el) return;
+      if (!rows.length) {
+        el.innerHTML = '<div class="empty"><div class="hand">Tuon ta!</div><h2>Nothing here yet</h2>' +
+          "<p>Tap <strong>Add Link</strong> to save a baking video or course.</p></div>";
+        return;
+      }
+      var html = "";
+      var extra = rows.map(function (r) { return r.section; }).filter(function (s, i, a) { return SECTIONS.indexOf(s) === -1 && a.indexOf(s) === i; });
+      SECTIONS.concat(extra).forEach(function (sec) {
+        var items = rows.filter(function (r) { return r.section === sec; });
+        if (!items.length) return;
+        html += '<div class="learn-sec">' + esc(sec) + "</div>";
+        items.forEach(function (r) {
+          var yt = youtubeId(r.url);
+          html += '<div class="learn-row"><a class="learn-card" href="' + esc(r.url) + '" target="_blank" rel="noopener">' +
+            '<span class="lt">' + (yt ? '<img src="https://i.ytimg.com/vi/' + yt + '/mqdefault.jpg" alt="" loading="lazy">' : PLAY_ICON) + "</span>" +
+            '<span><span class="tt">' + esc(r.title) + "</span>" +
+            (r.note ? '<div class="nt">' + esc(r.note) + "</div>" : "") +
+            '<div class="src">' + esc(yt ? "YouTube" : siteName(r.url)) + "</div></span></a>" +
+            '<button class="learn-edit" data-edit="' + esc(r.id) + '" aria-label="Edit link">' + PEN_ICON + "</button></div>";
+        });
+      });
+      el.innerHTML = html;
+      el.onclick = function (e) {
+        var b = e.target.closest("[data-edit]");
+        if (b) go("#/learn/edit/" + encodeURIComponent(b.getAttribute("data-edit")));
+      };
+    }).catch(function (e) {
+      var el = document.getElementById("learn-list");
+      if (el) el.innerHTML = '<div class="empty"><p>' + esc(friendlyError(e)) + "</p></div>";
+    });
+  }
+
+  function showLearnForm(id) {
+    var editing = !!id;
+    dirtyForm = false;
+    function render(r) {
+      var section = r.section || SECTIONS[0];
+      app.innerHTML = topbar({ back: true, sub: "Learn" }) +
+        '<main class="form"><h1>' + (editing ? "Edit link" : "Add a link") + "</h1>" +
+        '<div class="field"><label for="l-url">Link <span class="req">*</span></label>' +
+        '<p class="hint">Paste a YouTube or website link.</p>' +
+        '<input type="url" id="l-url" inputmode="url" autocomplete="off" placeholder="https://youtube.com/..." value="' + esc(r.url || "") + '"></div>' +
+        '<div class="field"><label for="l-title">Title <span class="req">*</span></label>' +
+        '<input type="text" id="l-title" autocomplete="off" placeholder="e.g. Easy chiffon cake" value="' + esc(r.title || "") + '"></div>' +
+        '<div class="field"><label>Section</label><div class="chips" id="l-sec">' +
+        SECTIONS.map(function (s) { return '<button type="button" class="chip' + (s === section ? " on" : "") + '" data-sec="' + esc(s) + '">' + esc(s) + "</button>"; }).join("") +
+        "</div></div>" +
+        '<div class="field"><label for="l-note">Note (optional)</label>' +
+        '<input type="text" id="l-note" autocomplete="off" placeholder="e.g. Start with this one 😊" value="' + esc(r.note || "") + '"></div>' +
+        (editing ? '<button class="btn danger" id="l-del" style="width:100%;flex:none;margin-top:8px">Delete link</button>' : "") +
+        "</main>" +
+        '<div class="bottom-bar"><div class="inner">' +
+        '<button class="btn outline" id="l-cancel" style="flex:0 0 36%">Cancel</button>' +
+        '<button class="btn primary" id="l-save">Save</button></div></div>';
+
+      var urlIn = document.getElementById("l-url"), titleIn = document.getElementById("l-title");
+      document.getElementById("l-sec").onclick = function (e) {
+        var c = e.target.closest("[data-sec]");
+        if (!c) return;
+        section = c.getAttribute("data-sec"); dirtyForm = true;
+        Array.prototype.forEach.call(this.querySelectorAll(".chip"), function (x) { x.classList.toggle("on", x === c); });
+      };
+      ["l-title", "l-note"].forEach(function (k) { document.getElementById(k).oninput = function () { dirtyForm = true; }; });
+      urlIn.oninput = function () { dirtyForm = true; };
+      urlIn.onchange = function () {
+        var u = cleanUrl(urlIn.value);
+        if (!youtubeId(u) || titleIn.value.trim()) return;
+        fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(u))
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) { if (j && j.title && !titleIn.value.trim()) titleIn.value = j.title; })
+          .catch(function () {});
+      };
+
+      function leave() {
+        if (!dirtyForm) return back("#/learn");
+        confirmBox("Leave without saving?", "This link won't be saved.", "Leave", true).then(function (ok) {
+          if (ok) { dirtyForm = false; back("#/learn"); }
+        });
+      }
+      document.getElementById("back").onclick = leave;
+      document.getElementById("l-cancel").onclick = leave;
+
+      document.getElementById("l-save").onclick = function () {
+        var url = cleanUrl(urlIn.value), title = titleIn.value.trim();
+        if (!url || !siteName(url)) { toast("Please paste a link."); urlIn.focus(); return; }
+        if (!title) { toast("Please add a title."); titleIn.focus(); return; }
+        var btn = this;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+        LearnDB.save({ id: id, url: url, title: title, section: section, note: document.getElementById("l-note").value.trim() })
+          .then(function () { dirtyForm = false; toast(editing ? "Link updated" : "Link saved!"); back("#/learn"); })
+          .catch(function (e) { btn.disabled = false; btn.textContent = "Save"; toast(friendlyError(e), 4500); });
+      };
+
+      var del = document.getElementById("l-del");
+      if (del) del.onclick = function () {
+        confirmBox("Delete this link?", "“" + titleIn.value + "” will be removed from Learn.", "Delete", true).then(function (ok) {
+          if (!ok) return;
+          LearnDB.remove(id).then(function () { dirtyForm = false; toast("Link deleted"); back("#/learn"); })
+            .catch(function (e) { toast(friendlyError(e), 4000); });
+        });
+      };
+      if (!editing) setTimeout(function () { urlIn.focus(); }, 50);
+    }
+
+    if (!editing) { render({}); return; }
+    app.innerHTML = topbar({ back: true, sub: "Learn" }) + '<main><div class="loading">Loading…</div></main>';
+    LearnDB.get(id).then(render).catch(function (e) { toast(friendlyError(e), 4000); back("#/learn"); });
   }
 
   /* ---------- start ---------- */
