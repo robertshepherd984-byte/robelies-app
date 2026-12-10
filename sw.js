@@ -1,6 +1,6 @@
 /* Robelie's service worker: lets the app install and open quickly.
-   Always tries the network first so your updates show up right away. */
-var CACHE = "robelies-v1";
+   Always checks for the newest files so updates show up right away. */
+var CACHE = "robelies-v3";
 var SHELL = ["./", "index.html", "app.js", "config.js", "manifest.webmanifest",
              "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
@@ -16,9 +16,9 @@ self.addEventListener("activate", function (e) {
 
 self.addEventListener("fetch", function (e) {
   var req = e.request;
-  if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return; // Supabase, fonts: browser handles
+  if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then(function (res) {
+    fetch(req, { cache: "no-cache" }).then(function (res) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(req, copy); });
       return res;
