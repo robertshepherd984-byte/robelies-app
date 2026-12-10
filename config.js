@@ -15,5 +15,5 @@ window.ROBELIES_CONFIG = {
   LOGIN_EMAIL: "robeliesbakeshop@gmail.com",
 
   // Optional: link shown at the bottom of the app, e.g. "https://facebook.com/robeliesbakeshop"
-  FACEBOOK_URL: ""
+  FACEBOOK_URL: "https://www.facebook.com/profile.php?id=61597076295457"
 };
