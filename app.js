@@ -263,6 +263,13 @@
     if ((m = h.match(/^\/r\/(.+)$/))) return showDetail(decodeURIComponent(m[1]));
     if (h === "/new") return showForm(null);
     if ((m = h.match(/^\/edit\/(.+)$/))) return showForm(decodeURIComponent(m[1]));
+    if (h === "/pricing") return showPricing();
+    if (h === "/pricing/ingredients") return showIngredients();
+    if (h === "/pricing/ingredient/new") return showIngredientForm(null);
+    if ((m = h.match(/^\/pricing\/ingredient\/(.+)$/))) return showIngredientForm(decodeURIComponent(m[1]));
+    if (h === "/pricing/settings") return showPriceSettings();
+    if (h === "/pricing/new") return showProductForm(null);
+    if ((m = h.match(/^\/pricing\/item\/(.+)$/))) return showProductForm(decodeURIComponent(m[1]));
     if (h === "/learn") return showLearn();
     if (h === "/learn/new") return showLearnForm(null);
     if ((m = h.match(/^\/learn\/edit\/(.+)$/))) return showLearnForm(decodeURIComponent(m[1]));
@@ -518,7 +525,7 @@
     setTimeout(function () { pin.focus(); }, 100);
   }
 
-    /* ---------- menu (☰) ---------- */
+  /* ---------- menu (☰) ---------- */
   var MENU_ICON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   var PLAY_ICON = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg>';
   var PEN_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
@@ -528,7 +535,7 @@
   }
 
   function openMenu() {
-    var here = location.hash.indexOf("#/learn") === 0 ? "learn" : "recipes";
+    var here = location.hash.indexOf("#/learn") === 0 ? "learn" : location.hash.indexOf("#/pricing") === 0 ? "pricing" : "recipes";
     var root = document.getElementById("modal-root");
     root.innerHTML =
       '<div class="drawer-back" data-close="1"></div>' +
@@ -537,7 +544,7 @@
       '<a class="item' + (here === "recipes" ? " active" : "") + '" href="#/" data-nav="#/">📖 Recipes</a>' +
       '<a class="item' + (here === "learn" ? " active" : "") + '" href="#/learn" data-nav="#/learn">🎓 Learn</a>' +
       '<div class="item off">💰 Money tracker<span class="soon">SOON</span></div>' +
-      '<div class="item off">🏷️ Pricing<span class="soon">SOON</span></div>' +
+      '<a class="item' + (here === "pricing" ? " active" : "") + '" href="#/pricing" data-nav="#/pricing">🏷️ Pricing</a>' +
       '<div class="sep"></div>' +
       (CFG.WEBSITE_URL ? '<a class="item" href="' + esc(CFG.WEBSITE_URL) + '" target="_blank" rel="noopener">🌐 Robelie\'s website</a>' : "") +
       (CFG.FACEBOOK_URL ? '<a class="item" href="' + esc(CFG.FACEBOOK_URL) + '" target="_blank" rel="noopener">👍 Facebook page</a>' : "") +
@@ -687,7 +694,7 @@
       };
       ["l-title", "l-note"].forEach(function (k) { document.getElementById(k).oninput = function () { dirtyForm = true; }; });
       urlIn.oninput = function () { dirtyForm = true; };
-      urlIn.onchange = function () {
+      urlIn.onchange = function () {   // fill in the YouTube title automatically when possible
         var u = cleanUrl(urlIn.value);
         if (!youtubeId(u) || titleIn.value.trim()) return;
         fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(u))
@@ -730,6 +737,427 @@
     if (!editing) { render({}); return; }
     app.innerHTML = topbar({ back: true, sub: "Learn" }) + '<main><div class="loading">Loading…</div></main>';
     LearnDB.get(id).then(render).catch(function (e) { toast(friendlyError(e), 4000); back("#/learn"); });
+  }
+
+  /* ---------- Pricing: helpers ---------- */
+  function num(v) {   // understands "2", "1.5", "1/8", "1 1/2", "₱1,200"
+    v = String(v == null ? "" : v).replace(/[₱,\s]+$/g, "").replace(/^[₱\s]+/, "").replace(/,/g, "").trim();
+    if (!v) return 0;
+    var m = v.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+    if (m) return +m[3] ? +m[1] + (+m[2] / +m[3]) : 0;
+    m = v.match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
+    if (m) return +m[2] ? +m[1] / +m[2] : 0;
+    var n = parseFloat(v);
+    return isFinite(n) ? n : 0;
+  }
+  function peso(n) {
+    return "₱" + (Math.round((n || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function pesoWhole(n) { return "₱" + Math.round(n || 0).toLocaleString("en-US"); }
+  function roundUp5(n) { return n > 0 ? Math.ceil(n / 5) * 5 : 0; }
+  function unitLabel(per, amt) { return (!amt || num(amt) === 1 || per === "kg") ? per : per + "s"; }
+
+  function makeTable(name) {
+    if (DEMO) {
+      var key = "robelies-demo-" + name;
+      var all = function () { try { return JSON.parse(store.get(key) || "[]"); } catch (e) { return []; } };
+      var put = function (l) { store.set(key, JSON.stringify(l)); };
+      return {
+        list: function () { return Promise.resolve(all().sort(byName)); },
+        get: function (id) {
+          var r = all().filter(function (x) { return x.id === id; })[0];
+          return r ? Promise.resolve(r) : Promise.reject(new Error("Not found."));
+        },
+        save: function (rec) {
+          var l = all();
+          if (rec.id) l = l.map(function (x) { return x.id === rec.id ? rec : x; });
+          else { rec.id = name.charAt(0) + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); l.push(rec); }
+          put(l);
+          return Promise.resolve(rec.id);
+        },
+        remove: function (id) { put(all().filter(function (x) { return x.id !== id; })); return Promise.resolve(); }
+      };
+    }
+    return {
+      list: function () { return sb.from(name).select("*").order("name", { ascending: true }).then(check).then(function (r) { return r.sort(byName); }); },
+      get: function (id) { return sb.from(name).select("*").eq("id", id).single().then(check); },
+      save: function (rec) {
+        var f = {};
+        Object.keys(rec).forEach(function (k) { if (k !== "id" && k !== "created_at") f[k] = rec[k]; });
+        return rec.id
+          ? sb.from(name).update(f).eq("id", rec.id).then(check).then(function () { return rec.id; })
+          : sb.from(name).insert(f).select("id").single().then(check).then(function (r) { return r.id; });
+      },
+      remove: function (id) { return sb.from(name).delete().eq("id", id).then(check); }
+    };
+  }
+  var Ingredients = makeTable("ingredients");
+  var Products = makeTable("products");
+
+  var DEFAULT_SETTINGS = { lpg_tank_price: 0, lpg_hours: 0, hourly_rate: 0, profit_pct: 30 };
+  var PriceSettings = DEMO ? {
+    get: function () {
+      var s; try { s = JSON.parse(store.get("robelies-demo-settings") || "null"); } catch (e) { s = null; }
+      return Promise.resolve(Object.assign({}, DEFAULT_SETTINGS, s || {}));
+    },
+    save: function (s) { store.set("robelies-demo-settings", JSON.stringify(s)); return Promise.resolve(); }
+  } : {
+    get: function () {
+      return sb.from("price_settings").select("*").eq("id", 1).then(check)
+        .then(function (rows) { return Object.assign({}, DEFAULT_SETTINGS, rows && rows[0] ? rows[0] : {}); });
+    },
+    save: function (s) {
+      return sb.from("price_settings").update({ lpg_tank_price: s.lpg_tank_price, lpg_hours: s.lpg_hours, hourly_rate: s.hourly_rate, profit_pct: s.profit_pct }).eq("id", 1).then(check);
+    }
+  };
+
+  // The math: what one batch costs, per piece, and a suggested price
+  function costOf(p, ingById, s) {
+    var ing = 0;
+    (p.items || []).forEach(function (it) {
+      var g = ingById[it.ingredient_id];
+      if (g) ing += num(g.price) * num(it.amount);
+    });
+    var pieces = Math.max(1, num(p.pieces));
+    var lpgPerMin = num(s.lpg_hours) > 0 ? num(s.lpg_tank_price) / (num(s.lpg_hours) * 60) : 0;
+    var lpg = lpgPerMin * num(p.bake_minutes);
+    var pack = num(p.packaging_per_piece) * pieces;
+    var time = num(s.hourly_rate) / 60 * num(p.work_minutes);
+    var spent = ing + lpg + pack;
+    var perPiece = spent / pieces, timePer = time / pieces;
+    return {
+      ing: ing, lpg: lpg, pack: pack, time: time, spent: spent, pieces: pieces,
+      perPiece: perPiece, timePer: timePer,
+      suggested: roundUp5((perPiece + timePer) * (1 + num(s.profit_pct) / 100))
+    };
+  }
+
+  function leaveGuard(fallback, what) {
+    return function () {
+      if (!dirtyForm) return back(fallback);
+      confirmBox("Leave without saving?", "Your changes to this " + what + " will be lost.", "Leave", true).then(function (ok) {
+        if (ok) { dirtyForm = false; back(fallback); }
+      });
+    };
+  }
+  function markDirty(ids) {
+    ids.forEach(function (k) { var el = document.getElementById(k); if (el) el.addEventListener("input", function () { dirtyForm = true; }); });
+  }
+  function bottomButtons(cancelId, saveId) {
+    return '<div class="bottom-bar"><div class="inner">' +
+      '<button class="btn outline" id="' + cancelId + '" style="flex:0 0 36%">Cancel</button>' +
+      '<button class="btn primary" id="' + saveId + '">Save</button></div></div>';
+  }
+  function savingState(btn, on) {
+    btn.disabled = on;
+    if (on) btn.innerHTML = '<span class="spinner"></span> Saving…'; else btn.textContent = "Save";
+  }
+
+  /* ---------- Pricing: main page ---------- */
+  function showPricing() {
+    dirtyForm = false;
+    app.innerHTML = topbar({ sub: "Pricing" }) +
+      "<main>" +
+      '<div class="pr-actions"><button class="btn outline" id="go-ing">🥚 Ingredient prices</button>' +
+      '<button class="btn outline" id="go-set" style="flex:0 0 34%">⚙️ Settings</button></div>' +
+      '<div id="pr-list"><div class="loading">Loading…</div></div></main>' +
+      '<div class="bottom-bar"><div class="inner"><button class="btn primary" id="add-item">' + ICON.plus + "Price an item</button></div></div>";
+    document.getElementById("go-ing").onclick = function () { go("#/pricing/ingredients"); };
+    document.getElementById("go-set").onclick = function () { go("#/pricing/settings"); };
+    document.getElementById("add-item").onclick = function () { go("#/pricing/new"); };
+
+    Promise.all([Ingredients.list(), Products.list(), PriceSettings.get()]).then(function (r) {
+      var ings = r[0], prods = r[1], s = r[2], byId = {};
+      ings.forEach(function (g) { byId[g.id] = g; });
+      var el = document.getElementById("pr-list");
+      if (!el) return;
+      var html = "";
+      if (!ings.length) {
+        html += '<div class="hint-box"><strong>Step 1:</strong> Tap <strong>Ingredient prices</strong> and add what you buy, like flour, eggs, butter and their prices.</div>';
+      } else if (!num(s.lpg_hours) || !num(s.hourly_rate)) {
+        html += '<div class="hint-box"><strong>Tip:</strong> Open <strong>Settings</strong> to add your LPG cost and what your time is worth, so prices include them.</div>';
+      }
+      if (!prods.length) {
+        html += '<div class="empty"><div class="hand">Magkano kaya?</div><h2>No items priced yet</h2>' +
+          "<p>Tap <strong>Price an item</strong> to see what each muffin or cake really costs and what to sell it for.</p></div>";
+      } else {
+        prods.forEach(function (p) {
+          var c = costOf(p, byId, s);
+          var sell = num(p.my_price) || c.suggested;
+          html += '<button class="pr-card" data-id="' + esc(p.id) + '"><span class="nm">' + esc(p.name) +
+            '<span class="sub">Costs ' + peso(c.perPiece) + " each · makes " + esc(String(c.pieces)) + "</span></span>" +
+            '<span class="big">' + pesoWhole(sell) + "</span>" + '<span class="chev">' + ICON.chev + "</span></button>";
+        });
+      }
+      el.innerHTML = html;
+      el.onclick = function (e) {
+        var b = e.target.closest(".pr-card");
+        if (b) go("#/pricing/item/" + encodeURIComponent(b.getAttribute("data-id")));
+      };
+    }).catch(function (e) {
+      var el = document.getElementById("pr-list");
+      if (el) el.innerHTML = '<div class="empty"><p>' + esc(friendlyError(e)) + "</p></div>";
+    });
+  }
+
+  /* ---------- Pricing: ingredient prices ---------- */
+  function showIngredients() {
+    dirtyForm = false;
+    app.innerHTML = topbar({ back: true, sub: "Ingredient prices" }) +
+      '<main><p class="learn-intro">What you pay at the store. Update a price when it changes.</p>' +
+      '<div id="ing-list"><div class="loading">Loading…</div></div></main>' +
+      '<div class="bottom-bar"><div class="inner"><button class="btn primary" id="add-ing">' + ICON.plus + "Add ingredient</button></div></div>";
+    document.getElementById("back").onclick = function () { back("#/pricing"); };
+    document.getElementById("add-ing").onclick = function () { go("#/pricing/ingredient/new"); };
+    Ingredients.list().then(function (rows) {
+      var el = document.getElementById("ing-list");
+      if (!el) return;
+      if (!rows.length) {
+        el.innerHTML = '<div class="empty"><h2>No prices yet</h2><p>Add things like <strong>Pancake mix ₱45 per pack</strong> or <strong>Eggs ₱8 per piece</strong>.</p></div>';
+        return;
+      }
+      el.innerHTML = rows.map(function (g) {
+        return '<button class="pr-card" data-id="' + esc(g.id) + '"><span class="nm">' + esc(g.name) + "</span>" +
+          '<span class="big" style="font-size:19px">' + peso(num(g.price)) + '<span class="sub" style="text-align:right">per ' + esc(g.per) + "</span></span>" +
+          '<span class="chev">' + ICON.chev + "</span></button>";
+      }).join("");
+      el.onclick = function (e) {
+        var b = e.target.closest(".pr-card");
+        if (b) go("#/pricing/ingredient/" + encodeURIComponent(b.getAttribute("data-id")));
+      };
+    }).catch(function (e) {
+      var el = document.getElementById("ing-list");
+      if (el) el.innerHTML = '<div class="empty"><p>' + esc(friendlyError(e)) + "</p></div>";
+    });
+  }
+
+  var PER_CHOICES = ["pack", "kg", "piece", "can", "bar", "bottle", "tray"];
+  function showIngredientForm(id) {
+    var editing = !!id;
+    dirtyForm = false;
+    function render(g) {
+      var per = g.per || "pack";
+      app.innerHTML = topbar({ back: true, sub: "Ingredient prices" }) +
+        '<main class="form"><h1>' + (editing ? "Edit price" : "Add ingredient") + "</h1>" +
+        '<div class="field"><label for="g-name">Ingredient <span class="req">*</span></label>' +
+        '<input type="text" id="g-name" autocomplete="off" autocapitalize="words" placeholder="e.g. Pancake mix 200g" value="' + esc(g.name || "") + '"></div>' +
+        '<div class="field"><label for="g-price">Price (₱) <span class="req">*</span></label>' +
+        '<input type="text" id="g-price" inputmode="decimal" autocomplete="off" placeholder="e.g. 45" value="' + esc(g.price != null && g.price !== "" ? String(g.price) : "") + '"></div>' +
+        '<div class="field"><label>Price is for one…</label><div class="chips" id="g-per">' +
+        PER_CHOICES.map(function (c) { return '<button type="button" class="chip' + (c === per ? " on" : "") + '" data-per="' + c + '">' + c + "</button>"; }).join("") +
+        "</div></div>" +
+        (editing ? '<button class="btn danger" id="g-del" style="width:100%;flex:none;margin-top:8px">Delete ingredient</button>' : "") +
+        "</main>" + bottomButtons("g-cancel", "g-save");
+      document.getElementById("g-per").onclick = function (e) {
+        var c = e.target.closest("[data-per]");
+        if (!c) return;
+        per = c.getAttribute("data-per"); dirtyForm = true;
+        Array.prototype.forEach.call(this.querySelectorAll(".chip"), function (x) { x.classList.toggle("on", x === c); });
+      };
+      markDirty(["g-name", "g-price"]);
+      var leave = leaveGuard("#/pricing/ingredients", "ingredient");
+      document.getElementById("back").onclick = leave;
+      document.getElementById("g-cancel").onclick = leave;
+      document.getElementById("g-save").onclick = function () {
+        var name = document.getElementById("g-name").value.trim();
+        var price = num(document.getElementById("g-price").value);
+        if (!name) { toast("Please type the ingredient name."); return; }
+        if (!(price > 0)) { toast("Please type the price."); return; }
+        var btn = this; savingState(btn, true);
+        Ingredients.save({ id: id || undefined, name: name, price: price, per: per }).then(function () {
+          dirtyForm = false; toast(editing ? "Price updated" : "Ingredient saved!"); back("#/pricing/ingredients");
+        }).catch(function (e) { savingState(btn, false); toast(friendlyError(e), 4500); });
+      };
+      var del = document.getElementById("g-del");
+      if (del) del.onclick = function () {
+        confirmBox("Delete this ingredient?", "Items that use it will cost less until you pick another ingredient.", "Delete", true).then(function (ok) {
+          if (!ok) return;
+          Ingredients.remove(id).then(function () { dirtyForm = false; toast("Ingredient deleted"); back("#/pricing/ingredients"); })
+            .catch(function (e) { toast(friendlyError(e), 4000); });
+        });
+      };
+      if (!editing) setTimeout(function () { document.getElementById("g-name").focus(); }, 50);
+    }
+    if (!editing) return render({});
+    app.innerHTML = topbar({ back: true, sub: "Ingredient prices" }) + '<main><div class="loading">Loading…</div></main>';
+    Ingredients.get(id).then(render).catch(function (e) { toast(friendlyError(e), 4000); back("#/pricing/ingredients"); });
+  }
+
+  /* ---------- Pricing: settings ---------- */
+  function showPriceSettings() {
+    dirtyForm = false;
+    app.innerHTML = topbar({ back: true, sub: "Pricing settings" }) + '<main><div class="loading">Loading…</div></main>';
+    document.getElementById("back").onclick = function () { back("#/pricing"); };
+    PriceSettings.get().then(function (s) {
+      function val(v) { return num(v) ? String(v) : ""; }
+      app.innerHTML = topbar({ back: true, sub: "Pricing settings" }) +
+        '<main class="form"><h1>Settings</h1>' +
+        '<div class="sec-title">LPG (gas)</div>' +
+        '<div class="field"><label for="s-lpg">Price of one LPG refill (₱)</label>' +
+        '<input type="text" id="s-lpg" inputmode="decimal" placeholder="e.g. 1000" value="' + val(s.lpg_tank_price) + '"></div>' +
+        '<div class="field"><label for="s-hours">About how many hours of baking does one tank last?</label>' +
+        '<p class="hint">A guess is fine. You can change it once you know.</p>' +
+        '<input type="text" id="s-hours" inputmode="decimal" placeholder="e.g. 20" value="' + val(s.lpg_hours) + '"></div>' +
+        '<div class="sec-title" style="margin-top:22px">Your time</div>' +
+        '<div class="field"><label for="s-rate">Your time is worth (₱ per hour)</label>' +
+        '<p class="hint">So the price pays you for your work, not just the ingredients.</p>' +
+        '<input type="text" id="s-rate" inputmode="decimal" placeholder="e.g. 60" value="' + val(s.hourly_rate) + '"></div>' +
+        '<div class="sec-title" style="margin-top:22px">Profit</div>' +
+        '<div class="field"><label for="s-profit">Extra profit on top (%)</label>' +
+        '<p class="hint">Money for the shop to grow. 30% is a good start.</p>' +
+        '<input type="text" id="s-profit" inputmode="decimal" placeholder="30" value="' + (s.profit_pct != null ? String(s.profit_pct) : "30") + '"></div>' +
+        "</main>" + bottomButtons("s-cancel", "s-save");
+      markDirty(["s-lpg", "s-hours", "s-rate", "s-profit"]);
+      var leave = leaveGuard("#/pricing", "page");
+      document.getElementById("back").onclick = leave;
+      document.getElementById("s-cancel").onclick = leave;
+      document.getElementById("s-save").onclick = function () {
+        var btn = this; savingState(btn, true);
+        PriceSettings.save({
+          lpg_tank_price: num(document.getElementById("s-lpg").value),
+          lpg_hours: num(document.getElementById("s-hours").value),
+          hourly_rate: num(document.getElementById("s-rate").value),
+          profit_pct: num(document.getElementById("s-profit").value)
+        }).then(function () { dirtyForm = false; toast("Settings saved"); back("#/pricing"); })
+          .catch(function (e) { savingState(btn, false); toast(friendlyError(e), 4500); });
+      };
+    }).catch(function (e) { toast(friendlyError(e), 4000); back("#/pricing"); });
+  }
+
+  /* ---------- Pricing: price an item ---------- */
+  function showProductForm(id) {
+    var editing = !!id;
+    dirtyForm = false;
+    app.innerHTML = topbar({ back: true, sub: "Pricing" }) + '<main><div class="loading">Loading…</div></main>';
+    document.getElementById("back").onclick = function () { back("#/pricing"); };
+
+    Promise.all([Ingredients.list(), PriceSettings.get(), editing ? Products.get(id) : Promise.resolve(null)]).then(function (r) {
+      var ings = r[0], s = r[1], p = r[2] || { name: "", pieces: 12, items: [{ ingredient_id: "", amount: "" }], bake_minutes: "", work_minutes: "", packaging_per_piece: "", my_price: null };
+      var byId = {};
+      ings.forEach(function (g) { byId[g.id] = g; });
+      var items = (p.items && p.items.length ? p.items : [{ ingredient_id: "", amount: "" }]).map(function (x) { return { ingredient_id: x.ingredient_id, amount: x.amount }; });
+
+      function options(sel) {
+        return '<option value="">Choose…</option>' + ings.map(function (g) {
+          return '<option value="' + esc(g.id) + '"' + (g.id === sel ? " selected" : "") + ">" + esc(g.name) + "</option>";
+        }).join("") + (sel && !byId[sel] ? '<option value="' + esc(sel) + '" selected>(deleted ingredient)</option>' : "");
+      }
+      function lineHtml(it, i) {
+        var g = byId[it.ingredient_id];
+        return '<div class="line" data-i="' + i + '"><div class="top"><select data-f="ing" aria-label="Ingredient">' + options(it.ingredient_id) + "</select>" +
+          '<button type="button" class="rm" data-rm="' + i + '" aria-label="Remove">×</button></div>' +
+          '<div class="bot"><input type="text" data-f="amt" placeholder="e.g. 3 or 1/2" value="' + esc(it.amount || "") + '" aria-label="How much">' +
+          '<span class="per">' + (g ? esc(unitLabel(g.per, it.amount)) : "") + "</span>" +
+          '<span class="lc">' + (g ? peso(num(g.price) * num(it.amount)) : "") + "</span></div></div>";
+      }
+      function nv(v) { return v == null || v === "" || num(v) === 0 ? "" : String(v); }
+
+      app.innerHTML = topbar({ back: true, sub: "Pricing" }) +
+        '<main class="form"><h1>' + (editing ? "Edit item" : "Price an item") + "</h1>" +
+        (!ings.length ? '<div class="hint-box">You have no ingredient prices yet. <a href="#/pricing/ingredients">Add them first</a>, then come back.</div>' : "") +
+        '<div class="field"><label for="p-name">Item <span class="req">*</span></label>' +
+        '<input type="text" id="p-name" autocomplete="off" autocapitalize="words" placeholder="e.g. Banana muffins" value="' + esc(p.name || "") + '"></div>' +
+        '<div class="field"><label for="p-pieces">How many does one batch make? <span class="req">*</span></label>' +
+        '<input type="text" id="p-pieces" inputmode="numeric" placeholder="e.g. 24" value="' + esc(nv(p.pieces)) + '"></div>' +
+        '<div class="sec-title">What you used</div><div id="lines">' + items.map(lineHtml).join("") + "</div>" +
+        '<button type="button" class="add-line" id="add-line">+ Add ingredient</button>' +
+        '<div class="field"><label for="p-bake">Baking time (minutes)</label>' +
+        '<input type="text" id="p-bake" inputmode="numeric" placeholder="e.g. 25" value="' + esc(nv(p.bake_minutes)) + '"></div>' +
+        '<div class="field"><label for="p-work">Your time for the whole batch (minutes)</label>' +
+        '<p class="hint">Mixing, baking, cooling and packing.</p>' +
+        '<input type="text" id="p-work" inputmode="numeric" placeholder="e.g. 60" value="' + esc(nv(p.work_minutes)) + '"></div>' +
+        '<div class="field"><label for="p-pack">Packaging per piece (₱)</label>' +
+        '<p class="hint">Liner, bag, sticker… e.g. 2</p>' +
+        '<input type="text" id="p-pack" inputmode="decimal" placeholder="e.g. 2" value="' + esc(nv(p.packaging_per_piece)) + '"></div>' +
+        '<div class="sum" id="sum"></div>' +
+        '<div class="field"><label for="p-my">Your selling price (₱, optional)</label>' +
+        '<p class="hint">Leave empty to use the suggested price.</p>' +
+        '<input type="text" id="p-my" inputmode="decimal" placeholder="e.g. 25" value="' + esc(p.my_price != null && p.my_price !== "" ? String(p.my_price) : "") + '"></div>' +
+        '<div class="sum" id="profit" style="display:none"></div>' +
+        (editing ? '<button class="btn danger" id="p-del" style="width:100%;flex:none;margin-top:8px">Delete item</button>' : "") +
+        "</main>" + bottomButtons("p-cancel", "p-save");
+
+      function current() {
+        return {
+          name: document.getElementById("p-name").value.trim(),
+          pieces: num(document.getElementById("p-pieces").value),
+          items: items.filter(function (x) { return x.ingredient_id; }),
+          bake_minutes: num(document.getElementById("p-bake").value),
+          work_minutes: num(document.getElementById("p-work").value),
+          packaging_per_piece: num(document.getElementById("p-pack").value),
+          my_price: document.getElementById("p-my").value.trim() ? num(document.getElementById("p-my").value) : null
+        };
+      }
+      function update() {
+        var cur = current(), c = costOf(cur, byId, s);
+        var html =
+          '<div class="row"><span>Ingredients</span><span>' + peso(c.ing) + "</span></div>" +
+          '<div class="row"><span>LPG' + (num(s.lpg_hours) ? "" : " (set in Settings)") + "</span><span>" + peso(c.lpg) + "</span></div>" +
+          '<div class="row"><span>Packaging</span><span>' + peso(c.pack) + "</span></div>" +
+          '<div class="row b"><span>Money spent per batch</span><span>' + peso(c.spent) + "</span></div>" +
+          '<div class="row b"><span>Cost per piece</span><span>' + peso(c.perPiece) + "</span></div>" +
+          '<div class="row"><span>Your time per piece' + (num(s.hourly_rate) ? "" : " (set in Settings)") + "</span><span>" + peso(c.timePer) + "</span></div>" +
+          '<div class="price"><span>Suggested price</span><strong>' + pesoWhole(c.suggested) + "</strong></div>";
+        document.getElementById("sum").innerHTML = html;
+        var pr = document.getElementById("profit");
+        if (cur.my_price) {
+          var each = cur.my_price - c.perPiece, batch = each * c.pieces;
+          pr.style.display = "";
+          pr.innerHTML = '<div class="row"><span>You keep per piece</span><span>' + peso(each) + "</span></div>" +
+            '<div class="row b"><span>You keep per batch of ' + c.pieces + "</span><span>" + peso(batch) + "</span></div>" +
+            '<div class="profit' + (each < 0 ? " neg" : "") + '">' + (each < 0 ? "⚠️ This price loses money." : (each < c.timePer ? "Covers costs, but pays less than your time is worth." : "✅ Good price: it pays for everything, including your time.")) + "</div>";
+        } else pr.style.display = "none";
+      }
+      function redrawLines() { document.getElementById("lines").innerHTML = items.map(lineHtml).join(""); update(); }
+
+      var linesEl = document.getElementById("lines");
+      linesEl.addEventListener("change", function (e) {
+        var row = e.target.closest(".line"); if (!row) return;
+        if (e.target.getAttribute("data-f") === "ing") { items[+row.getAttribute("data-i")].ingredient_id = e.target.value; dirtyForm = true; redrawLines(); }
+      });
+      linesEl.addEventListener("input", function (e) {
+        var row = e.target.closest(".line"); if (!row) return;
+        if (e.target.getAttribute("data-f") === "amt") {
+          var i = +row.getAttribute("data-i"); items[i].amount = e.target.value; dirtyForm = true;
+          var g = byId[items[i].ingredient_id];
+          row.querySelector(".lc").textContent = g ? peso(num(g.price) * num(e.target.value)) : "";
+          row.querySelector(".per").textContent = g ? unitLabel(g.per, e.target.value) : "";
+          update();
+        }
+      });
+      linesEl.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-rm]"); if (!b) return;
+        items.splice(+b.getAttribute("data-rm"), 1);
+        if (!items.length) items.push({ ingredient_id: "", amount: "" });
+        dirtyForm = true; redrawLines();
+      });
+      document.getElementById("add-line").onclick = function () { items.push({ ingredient_id: "", amount: "" }); dirtyForm = true; redrawLines(); };
+      ["p-name", "p-pieces", "p-bake", "p-work", "p-pack", "p-my"].forEach(function (k) {
+        document.getElementById(k).addEventListener("input", function () { dirtyForm = true; update(); });
+      });
+      update();
+
+      var leave = leaveGuard("#/pricing", "item");
+      document.getElementById("back").onclick = leave;
+      document.getElementById("p-cancel").onclick = leave;
+      document.getElementById("p-save").onclick = function () {
+        var cur = current();
+        if (!cur.name) { toast("Please type the item name."); document.getElementById("p-name").focus(); return; }
+        if (!(cur.pieces > 0)) { toast("How many does one batch make?"); document.getElementById("p-pieces").focus(); return; }
+        cur.id = id || undefined;
+        var btn = this; savingState(btn, true);
+        Products.save(cur).then(function () { dirtyForm = false; toast(editing ? "Item updated" : "Item saved!"); back("#/pricing"); })
+          .catch(function (e) { savingState(btn, false); toast(friendlyError(e), 4500); });
+      };
+      var del = document.getElementById("p-del");
+      if (del) del.onclick = function () {
+        confirmBox("Delete this item?", "Its pricing will be removed. Your recipes are not affected.", "Delete", true).then(function (ok) {
+          if (!ok) return;
+          Products.remove(id).then(function () { dirtyForm = false; toast("Item deleted"); back("#/pricing"); })
+            .catch(function (e) { toast(friendlyError(e), 4000); });
+        });
+      };
+    }).catch(function (e) { toast(friendlyError(e), 4000); back("#/pricing"); });
   }
 
   /* ---------- start ---------- */
