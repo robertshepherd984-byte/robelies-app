@@ -755,7 +755,9 @@
   }
   function pesoWhole(n) { return "₱" + Math.round(n || 0).toLocaleString("en-US"); }
   function roundUp5(n) { return n > 0 ? Math.ceil(n / 5) * 5 : 0; }
-  function unitLabel(per, amt) { return (!amt || num(amt) === 1 || per === "kg") ? per : per + "s"; }
+  function unitPrice(g) { return num(g.contains) > 0 ? num(g.price) / num(g.contains) : num(g.price); }
+  function useUnit(g) { return num(g.contains) > 0 ? (g.inner_unit || "piece") : g.per; }
+  function unitLabel(per, amt) { return (!amt || num(amt) <= 1 || per === "kg" || per === "g" || per === "ml") ? per : per + "s"; }
 
   function makeTable(name) {
     if (DEMO) {
@@ -816,7 +818,7 @@
     var ing = 0;
     (p.items || []).forEach(function (it) {
       var g = ingById[it.ingredient_id];
-      if (g) ing += num(g.price) * num(it.amount);
+      if (g) ing += unitPrice(g) * num(it.amount);
     });
     var pieces = Math.max(1, num(p.pieces));
     var lpgPerMin = num(s.lpg_hours) > 0 ? num(s.lpg_tank_price) / (num(s.lpg_hours) * 60) : 0;
@@ -918,7 +920,8 @@
       }
       el.innerHTML = rows.map(function (g) {
         return '<button class="pr-card" data-id="' + esc(g.id) + '"><span class="nm">' + esc(g.name) + "</span>" +
-          '<span class="big" style="font-size:19px">' + peso(num(g.price)) + '<span class="sub" style="text-align:right">per ' + esc(g.per) + "</span></span>" +
+          '<span class="big" style="font-size:19px">' + peso(num(g.price)) + '<span class="sub" style="text-align:right">per ' + esc(g.per) +
+          (num(g.contains) > 0 ? " · " + esc(String(num(g.contains))) + " " + esc(unitLabel(g.inner_unit || "piece", 2)) + "<br>= " + peso(unitPrice(g)) + " per " + esc(g.inner_unit || "piece") : "") + "</span></span>" +
           '<span class="chev">' + ICON.chev + "</span></button>";
       }).join("");
       el.onclick = function (e) {
@@ -936,7 +939,7 @@
     var editing = !!id;
     dirtyForm = false;
     function render(g) {
-      var per = g.per || "pack";
+      var per = g.per || "pack", inner = g.inner_unit || "piece";
       app.innerHTML = topbar({ back: true, sub: "Ingredient prices" }) +
         '<main class="form"><h1>' + (editing ? "Edit price" : "Add ingredient") + "</h1>" +
         '<div class="field"><label for="g-name">Ingredient <span class="req">*</span></label>' +
@@ -946,6 +949,11 @@
         '<div class="field"><label>Price is for one…</label><div class="chips" id="g-per">' +
         PER_CHOICES.map(function (c) { return '<button type="button" class="chip' + (c === per ? " on" : "") + '" data-per="' + c + '">' + c + "</button>"; }).join("") +
         "</div></div>" +
+        '<div class="field"><label for="g-contains">How many inside one <span id="g-per-word">' + esc(per) + '</span>? (optional)</label>' +
+        '<p class="hint">e.g. a tray has 30 eggs, a butter bar has 225 g. Then recipes can use eggs or grams.</p>' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><input type="text" id="g-contains" inputmode="decimal" placeholder="e.g. 30" value="' + esc(num(g.contains) > 0 ? String(g.contains) : "") + '" style="width:120px;height:56px;border:2px solid var(--tan);border-radius:16px;padding:0 14px;font-size:17px;background:var(--white)">' +
+        '<div class="chips" id="g-inner">' + ["piece", "g", "ml"].map(function (u) { return '<button type="button" class="chip' + (u === inner ? " on" : "") + '" data-inner="' + u + '">' + (u === "piece" ? "pieces" : u) + "</button>"; }).join("") + "</div></div>" +
+        '<p class="hint" id="g-each" style="margin-top:8px"></p></div>' +
         (editing ? '<button class="btn danger" id="g-del" style="width:100%;flex:none;margin-top:8px">Delete ingredient</button>' : "") +
         "</main>" + bottomButtons("g-cancel", "g-save");
       document.getElementById("g-per").onclick = function (e) {
@@ -953,8 +961,22 @@
         if (!c) return;
         per = c.getAttribute("data-per"); dirtyForm = true;
         Array.prototype.forEach.call(this.querySelectorAll(".chip"), function (x) { x.classList.toggle("on", x === c); });
+        document.getElementById("g-per-word").textContent = per; showEach();
       };
-      markDirty(["g-name", "g-price"]);
+      document.getElementById("g-inner").onclick = function (e) {
+        var c = e.target.closest("[data-inner]");
+        if (!c) return;
+        inner = c.getAttribute("data-inner"); dirtyForm = true;
+        Array.prototype.forEach.call(this.querySelectorAll(".chip"), function (x) { x.classList.toggle("on", x === c); });
+        showEach();
+      };
+      function showEach() {
+        var pr = num(document.getElementById("g-price").value), n = num(document.getElementById("g-contains").value);
+        document.getElementById("g-each").textContent = pr > 0 && n > 0 ? "= " + peso(pr / n) + " per " + inner + ". In recipes, type how many " + (inner === "piece" ? "pieces" : inner) + " you use." : "";
+      }
+      ["g-price", "g-contains"].forEach(function (k) { document.getElementById(k).addEventListener("input", showEach); });
+      showEach();
+      markDirty(["g-name", "g-price", "g-contains"]);
       var leave = leaveGuard("#/pricing/ingredients", "ingredient");
       document.getElementById("back").onclick = leave;
       document.getElementById("g-cancel").onclick = leave;
@@ -964,7 +986,8 @@
         if (!name) { toast("Please type the ingredient name."); return; }
         if (!(price > 0)) { toast("Please type the price."); return; }
         var btn = this; savingState(btn, true);
-        Ingredients.save({ id: id || undefined, name: name, price: price, per: per }).then(function () {
+        var contains = num(document.getElementById("g-contains").value);
+        Ingredients.save({ id: id || undefined, name: name, price: price, per: per, contains: contains > 0 ? contains : null, inner_unit: inner }).then(function () {
           dirtyForm = false; toast(editing ? "Price updated" : "Ingredient saved!"); back("#/pricing/ingredients");
         }).catch(function (e) { savingState(btn, false); toast(friendlyError(e), 4500); });
       };
@@ -1047,8 +1070,8 @@
         return '<div class="line" data-i="' + i + '"><div class="top"><select data-f="ing" aria-label="Ingredient">' + options(it.ingredient_id) + "</select>" +
           '<button type="button" class="rm" data-rm="' + i + '" aria-label="Remove">×</button></div>' +
           '<div class="bot"><input type="text" data-f="amt" placeholder="e.g. 3 or 1/2" value="' + esc(it.amount || "") + '" aria-label="How much">' +
-          '<span class="per">' + (g ? esc(unitLabel(g.per, it.amount)) : "") + "</span>" +
-          '<span class="lc">' + (g ? peso(num(g.price) * num(it.amount)) : "") + "</span></div></div>";
+          '<span class="per">' + (g ? esc(unitLabel(useUnit(g), it.amount)) : "") + "</span>" +
+          '<span class="lc">' + (g ? peso(unitPrice(g) * num(it.amount)) : "") + "</span></div></div>";
       }
       function nv(v) { return v == null || v === "" || num(v) === 0 ? "" : String(v); }
 
@@ -1120,8 +1143,8 @@
         if (e.target.getAttribute("data-f") === "amt") {
           var i = +row.getAttribute("data-i"); items[i].amount = e.target.value; dirtyForm = true;
           var g = byId[items[i].ingredient_id];
-          row.querySelector(".lc").textContent = g ? peso(num(g.price) * num(e.target.value)) : "";
-          row.querySelector(".per").textContent = g ? unitLabel(g.per, e.target.value) : "";
+          row.querySelector(".lc").textContent = g ? peso(unitPrice(g) * num(e.target.value)) : "";
+          row.querySelector(".per").textContent = g ? unitLabel(useUnit(g), e.target.value) : "";
           update();
         }
       });
